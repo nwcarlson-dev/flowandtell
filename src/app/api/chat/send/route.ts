@@ -1,33 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs/promises";
-import path from "path";
-import twilio from "twilio";
+import nodemailer from "nodemailer";
+import { readSession, writeSession } from "@/lib/chat";
 
-const DATA_DIR = path.join(process.cwd(), "data", "chats");
-
-interface Message {
-  role: "visitor" | "owner";
-  text: string;
-  timestamp: string;
-}
-
-async function ensureDir() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-}
-
-async function readChat(sessionId: string): Promise<Message[]> {
-  const file = path.join(DATA_DIR, `${sessionId}.json`);
-  try {
-    const raw = await fs.readFile(file, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-async function writeChat(sessionId: string, messages: Message[]) {
-  const file = path.join(DATA_DIR, `${sessionId}.json`);
-  await fs.writeFile(file, JSON.stringify(messages, null, 2));
+function getTransporter() {
+  return nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: process.env.GMAIL_USER,
+      pass: process.env.GMAIL_APP_PASSWORD,
+    },
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -38,23 +20,38 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Missing sessionId or message" }, { status: 400 });
     }
 
-    await ensureDir();
+    const session = await readSession(sessionId);
 
-    const messages = await readChat(sessionId);
-    messages.push({ role: "visitor", text: message, timestamp: new Date().toISOString() });
-    await writeChat(sessionId, messages);
+    if (!session.replyToken) {
+      session.replyToken = crypto.randomUUID();
+    }
 
-    const accountSid = process.env.TWILIO_ACCOUNT_SID;
-    const authToken = process.env.TWILIO_AUTH_TOKEN;
-    const twilioPhone = process.env.TWILIO_PHONE_NUMBER;
-    const yourPhone = process.env.YOUR_PHONE_NUMBER;
+    session.messages.push({ role: "visitor", text: message, timestamp: new Date().toISOString() });
+    await writeSession(sessionId, session);
 
-    if (accountSid && authToken && twilioPhone && yourPhone) {
-      const client = twilio(accountSid, authToken);
-      await client.messages.create({
-        body: `[${sessionId}] ${message}`,
-        from: twilioPhone,
-        to: yourPhone,
+    const gmailUser = process.env.GMAIL_USER;
+    const gmailPass = process.env.GMAIL_APP_PASSWORD;
+    const notifyEmail = process.env.NOTIFICATION_EMAIL || gmailUser;
+
+    if (gmailUser && gmailPass && notifyEmail) {
+      const origin = req.headers.get("origin") || req.headers.get("x-forwarded-host") || "https://flowandtell.dev";
+      const host = origin.startsWith("http") ? origin : `https://${origin}`;
+      const replyUrl = `${host}/chat/reply/${sessionId}?t=${session.replyToken}`;
+      const shortId = sessionId.slice(0, 8);
+
+      const transporter = getTransporter();
+      await transporter.sendMail({
+        from: `"Flow & Tell Chat" <${gmailUser}>`,
+        to: notifyEmail,
+        subject: `New chat message [${shortId}]`,
+        text: [
+          `A visitor sent you a message on Flow & Tell:`,
+          ``,
+          `"${message}"`,
+          ``,
+          `Reply here:`,
+          replyUrl,
+        ].join("\n"),
       });
     }
 
