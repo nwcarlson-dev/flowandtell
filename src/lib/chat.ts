@@ -1,7 +1,12 @@
-import fs from "fs/promises";
-import path from "path";
+import { Redis } from "@upstash/redis";
 
-const DATA_DIR = path.join(process.cwd(), "data", "chats");
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL!,
+  token: process.env.UPSTASH_REDIS_REST_TOKEN!,
+});
+
+const KEY_PREFIX = "chat:";
+const TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 export interface Message {
   role: "visitor" | "owner";
@@ -21,15 +26,10 @@ export interface ChatSession {
   messages: Message[];
 }
 
-export async function ensureDir() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-}
-
 export async function readSession(sessionId: string): Promise<ChatSession> {
-  const file = path.join(DATA_DIR, `${sessionId}.json`);
   try {
-    const raw = await fs.readFile(file, "utf-8");
-    const data = JSON.parse(raw);
+    const data = await redis.get<ChatSession>(`${KEY_PREFIX}${sessionId}`);
+    if (!data) return { replyToken: "", messages: [] };
     if (Array.isArray(data)) {
       return { replyToken: "", messages: data };
     }
@@ -40,7 +40,5 @@ export async function readSession(sessionId: string): Promise<ChatSession> {
 }
 
 export async function writeSession(sessionId: string, session: ChatSession) {
-  await ensureDir();
-  const file = path.join(DATA_DIR, `${sessionId}.json`);
-  await fs.writeFile(file, JSON.stringify(session, null, 2));
+  await redis.set(`${KEY_PREFIX}${sessionId}`, session, { ex: TTL_SECONDS });
 }
