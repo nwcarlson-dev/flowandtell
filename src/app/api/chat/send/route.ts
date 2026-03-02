@@ -34,25 +34,29 @@ export async function POST(req: NextRequest) {
     const notifyEmail = process.env.NOTIFICATION_EMAIL || gmailUser;
 
     if (gmailUser && gmailPass && notifyEmail) {
-      const origin = req.headers.get("origin") || req.headers.get("x-forwarded-host") || "https://flowandtell.dev";
-      const host = origin.startsWith("http") ? origin : `https://${origin}`;
-      const replyUrl = `${host}/chat/reply/${sessionId}?t=${session.replyToken}`;
-      const shortId = sessionId.slice(0, 8);
+      try {
+        const origin = req.headers.get("origin") || req.headers.get("x-forwarded-host") || "https://flowandtell.dev";
+        const host = origin.startsWith("http") ? origin : `https://${origin}`;
+        const replyUrl = `${host}/chat/reply/${sessionId}?t=${session.replyToken}`;
+        const shortId = sessionId.slice(0, 8);
 
-      const transporter = getTransporter();
-      await transporter.sendMail({
-        from: `"Flow & Tell Chat" <${gmailUser}>`,
-        to: notifyEmail,
-        subject: `New chat message [${shortId}]`,
-        text: [
-          `A visitor sent you a message on Flow & Tell:`,
-          ``,
-          `"${message}"`,
-          ``,
-          `Reply here:`,
-          replyUrl,
-        ].join("\n"),
-      });
+        const transporter = getTransporter();
+        await transporter.sendMail({
+          from: `"Flow & Tell Chat" <${gmailUser}>`,
+          to: notifyEmail,
+          subject: `New chat message [${shortId}]`,
+          text: [
+            `A visitor sent you a message on Flow & Tell:`,
+            ``,
+            `"${message}"`,
+            ``,
+            `Reply here:`,
+            replyUrl,
+          ].join("\n"),
+        });
+      } catch (emailErr) {
+        console.error("Email notification failed:", emailErr);
+      }
     }
 
     return NextResponse.json({ success: true });

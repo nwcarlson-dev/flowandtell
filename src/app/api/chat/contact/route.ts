@@ -33,37 +33,41 @@ export async function POST(req: NextRequest) {
     const notifyEmail = process.env.NOTIFICATION_EMAIL || gmailUser;
 
     if (gmailUser && gmailPass && notifyEmail) {
-      const origin = req.headers.get("origin") || req.headers.get("x-forwarded-host") || "https://flowandtell.dev";
-      const host = origin.startsWith("http") ? origin : `https://${origin}`;
-      const replyUrl = `${host}/chat/reply/${sessionId}?t=${session.replyToken}`;
-      const shortId = sessionId.slice(0, 8);
+      try {
+        const origin = req.headers.get("origin") || req.headers.get("x-forwarded-host") || "https://flowandtell.dev";
+        const host = origin.startsWith("http") ? origin : `https://${origin}`;
+        const replyUrl = `${host}/chat/reply/${sessionId}?t=${session.replyToken}`;
+        const shortId = sessionId.slice(0, 8);
 
-      const lastVisitorMsg = [...session.messages].reverse().find((m) => m.role === "visitor");
+        const lastVisitorMsg = [...session.messages].reverse().find((m) => m.role === "visitor");
 
-      const lines = [
-        `A visitor left their contact information on Flow & Tell:`,
-        ``,
-        `Name: ${name || "Not provided"}`,
-        `Company: ${company || "Not provided"}`,
-        `Email: ${email || "Not provided"}`,
-        `Phone: ${phone || "Not provided"}`,
-        ...(preference ? [`Preferred contact: ${preference.charAt(0).toUpperCase() + preference.slice(1)}`] : []),
-        ``,
-      ];
+        const lines = [
+          `A visitor left their contact information on Flow & Tell:`,
+          ``,
+          `Name: ${name || "Not provided"}`,
+          `Company: ${company || "Not provided"}`,
+          `Email: ${email || "Not provided"}`,
+          `Phone: ${phone || "Not provided"}`,
+          ...(preference ? [`Preferred contact: ${preference.charAt(0).toUpperCase() + preference.slice(1)}`] : []),
+          ``,
+        ];
 
-      if (lastVisitorMsg) {
-        lines.push(`Their message:`, `"${lastVisitorMsg.text}"`, ``);
+        if (lastVisitorMsg) {
+          lines.push(`Their message:`, `"${lastVisitorMsg.text}"`, ``);
+        }
+
+        lines.push(`View conversation:`, replyUrl);
+
+        const transporter = getTransporter();
+        await transporter.sendMail({
+          from: `"Flow & Tell Chat" <${gmailUser}>`,
+          to: notifyEmail,
+          subject: `Contact info from visitor [${shortId}]`,
+          text: lines.join("\n"),
+        });
+      } catch (emailErr) {
+        console.error("Email notification failed:", emailErr);
       }
-
-      lines.push(`View conversation:`, replyUrl);
-
-      const transporter = getTransporter();
-      await transporter.sendMail({
-        from: `"Flow & Tell Chat" <${gmailUser}>`,
-        to: notifyEmail,
-        subject: `Contact info from visitor [${shortId}]`,
-        text: lines.join("\n"),
-      });
     }
 
     return NextResponse.json({ success: true });
