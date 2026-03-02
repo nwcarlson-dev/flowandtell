@@ -20,14 +20,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Missing sessionId or message" }, { status: 400 });
     }
 
-    const session = await readSession(sessionId);
+    let session;
+    try {
+      session = await readSession(sessionId);
+    } catch (readErr) {
+      console.error("Redis read failed:", readErr);
+      return NextResponse.json({ error: "storage_read_failed" }, { status: 500 });
+    }
 
     if (!session.replyToken) {
       session.replyToken = crypto.randomUUID();
     }
 
     session.messages.push({ role: "visitor", text: message, timestamp: new Date().toISOString() });
-    await writeSession(sessionId, session);
+
+    try {
+      await writeSession(sessionId, session);
+    } catch (writeErr) {
+      console.error("Redis write failed:", writeErr);
+      return NextResponse.json({ error: "storage_write_failed" }, { status: 500 });
+    }
 
     const gmailUser = process.env.GMAIL_USER;
     const gmailPass = process.env.GMAIL_APP_PASSWORD;
