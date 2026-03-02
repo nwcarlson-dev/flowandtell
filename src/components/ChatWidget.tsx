@@ -18,6 +18,21 @@ function getSessionId(): string {
   return id;
 }
 
+function loadLocalMessages(sessionId: string): Message[] {
+  try {
+    const raw = localStorage.getItem(`flowandtell-msgs-${sessionId}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalMessages(sessionId: string, msgs: Message[]) {
+  try {
+    localStorage.setItem(`flowandtell-msgs-${sessionId}`, JSON.stringify(msgs));
+  } catch { /* quota exceeded */ }
+}
+
 export default function ChatWidget() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -41,7 +56,13 @@ export default function ChatWidget() {
   const hasVisitorMessage = useRef(false);
 
   useEffect(() => {
-    sessionIdRef.current = getSessionId();
+    const sid = getSessionId();
+    sessionIdRef.current = sid;
+    const saved = loadLocalMessages(sid);
+    if (saved.length > 0) {
+      setMessages(saved);
+      hasVisitorMessage.current = saved.some((m) => m.role === "visitor");
+    }
   }, []);
 
   useEffect(() => {
@@ -58,15 +79,19 @@ export default function ChatWidget() {
       const res = await fetch(`/api/chat/messages?sessionId=${sessionIdRef.current}`);
       if (res.ok) {
         const data = await res.json();
-        const msgs: Message[] = data.messages ?? [];
-        setMessages(msgs);
+        const serverMsgs: Message[] = data.messages ?? [];
 
-        const hasOwnerReply = msgs.some((m) => m.role === "owner");
-        if (hasOwnerReply && waitingForReply) {
-          setWaitingForReply(false);
-          if (timerRef.current) {
-            clearTimeout(timerRef.current);
-            timerRef.current = null;
+        if (serverMsgs.length > 0) {
+          setMessages(serverMsgs);
+          saveLocalMessages(sessionIdRef.current, serverMsgs);
+
+          const hasOwnerReply = serverMsgs.some((m) => m.role === "owner");
+          if (hasOwnerReply && waitingForReply) {
+            setWaitingForReply(false);
+            if (timerRef.current) {
+              clearTimeout(timerRef.current);
+              timerRef.current = null;
+            }
           }
         }
       }
@@ -111,7 +136,11 @@ export default function ChatWidget() {
     setInput("");
 
     const optimistic: Message = { role: "visitor", text, timestamp: new Date().toISOString() };
-    setMessages((prev) => [...prev, optimistic]);
+    setMessages((prev) => {
+      const updated = [...prev, optimistic];
+      saveLocalMessages(sessionIdRef.current, updated);
+      return updated;
+    });
 
     try {
       await fetch("/api/chat/send", {
